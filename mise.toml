@@ -1,3 +1,45 @@
 [tools]
 node = "24"
 python = "3.13"
+uv = "latest"
+
+[env]
+_.file = ".env"
+
+[tasks."test:all"]
+confirm = { message = "Run all backend tests?", default="no" }
+description = "Run all backend tests using pytest"
+dir = "backend"
+run = "uv run pytest"
+
+[tasks.test]
+alias = "t"
+description = "Run specific file using pytest"
+dir = "backend"
+run = "uv run pytest --no-cov"
+
+[tasks."db:upgrade"]
+alias = "alembic:upgrade"
+dir = "backend"
+run = "uv run alembic upgrade head"
+
+[tasks."db:verify"]
+description = "Run upgrade, check, downgrade -1 and upgrade to verify that Alembic migrations work"
+dir = "backend"
+run = [
+    "uv run alembic upgrade head",
+    "uv run alembic check",
+    "uv run alembic downgrade -1",
+    "uv run alembic upgrade head"
+]
+
+[tasks.lint]
+alias = "l"
+description = "pre-commit on the staged files (ruff, ruff-format, gitleaks)"
+dir = "backend"
+run = "uv run pre-commit run"
+
+[tasks."lint:all"]
+description = "pre-commit on all files (same as CI)"
+dir = "backend"
+run = "uv run pre-commit run --all-files"
