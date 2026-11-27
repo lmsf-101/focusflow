@@ -1,10 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from focusflow_api.domain.pomodoro.session_enums import IntervalType
+from focusflow_api.models import PomodoroInterval, PomodoroSession
 
 
 @pytest.mark.integration
-def test_create_session_returns_planned_config_and_copied_tasks(
-    client: TestClient, auth_headers, make_task, make_category
+def test_create_session_returns_planned_config_copied_tasks_and_created_intervals(
+    client: TestClient, auth_headers, make_task, make_category, db_session
 ):
     john = auth_headers("john@example.com")
     john_task = make_task(john, title="Task A")
@@ -62,6 +66,23 @@ def test_create_session_returns_planned_config_and_copied_tasks(
     assert task_b["task_id"] == john_task_with_category["id"]
     assert task_b["category_id"] == john_category["id"]
     assert task_b["estimate_minutes"] is None
+
+    pomodoro_intervals_stmt = select(PomodoroInterval).where(
+        PomodoroInterval.pomodoro_session_id == pomodoro_session["id"]
+    )
+
+    intervals_list = db_session.scalars(pomodoro_intervals_stmt).all()
+
+    assert len(intervals_list) == len(planned_config["plan"]["work_times"]) + len(
+        planned_config["plan"]["break_times"]
+    )
+
+    for interval in intervals_list:
+        if (interval.interval_type, interval.position) == (IntervalType.WORK, 0):
+            pomo_session = db_session.get(PomodoroSession, pomodoro_session["id"])
+            assert interval.started_at == pomo_session.started_at
+        else:
+            assert interval.started_at is None
 
 
 @pytest.mark.integration

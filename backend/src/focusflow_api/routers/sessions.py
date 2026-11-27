@@ -24,6 +24,7 @@ from focusflow_api.services.session_lifecycle import abandon_session
 from focusflow_api.services.session_planning import (
     build_planned_config,
     create_plan_from_request,
+    generate_pomodoro_intervals_for_session,
 )
 
 router = APIRouter(tags=["sessions"], prefix="/sessions")
@@ -63,8 +64,16 @@ def create_session(
             )
         )
 
-    db.commit()
+    db.flush()
 
+    generate_pomodoro_intervals_for_session(
+        db=db,
+        pomodoro_session_id=pomodoro_session.id,
+        plan=planned_config["plan"],
+        first_round_started_at=pomodoro_session.started_at,
+    )
+
+    db.commit()
     db.refresh(pomodoro_session, ["session_tasks"])
 
     return pomodoro_session
