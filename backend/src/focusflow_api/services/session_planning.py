@@ -1,3 +1,5 @@
+from datetime import datetime
+from itertools import zip_longest
 from typing import Any
 
 from focusflow_api.domain.pomodoro.engine import (
@@ -7,6 +9,8 @@ from focusflow_api.domain.pomodoro.engine import (
     plan_incremental,
 )
 from focusflow_api.domain.pomodoro.errors import PomodoroPlanError
+from focusflow_api.domain.pomodoro.session_enums import IntervalType
+from focusflow_api.models import PomodoroInterval
 from focusflow_api.schemas import (
     ClassicPlanRequest,
     FlexiblePlanRequest,
@@ -60,3 +64,30 @@ def build_planned_config(params: PlanRequest) -> dict[str, Any]:
     )
 
     return config_plan.model_dump(mode="json")
+
+
+def generate_pomodoro_intervals_for_session(
+    db, pomodoro_session_id: int, plan: dict[str, Any], first_round_started_at: datetime
+):
+
+    work_times = plan["work_times"]
+    break_times = plan["break_times"]
+    intervals: list[PomodoroInterval] = []
+
+    for i, (work_time, break_time) in enumerate(zip_longest(work_times, break_times)):
+        for interval_type, time in (
+            (IntervalType.WORK, work_time),
+            (IntervalType.BREAK, break_time),
+        ):
+            if time is not None:
+                intervals.append(
+                    PomodoroInterval(
+                        pomodoro_session_id=pomodoro_session_id,
+                        interval_type=interval_type,
+                        position=i,
+                        planned_minutes=time,
+                    )
+                )
+
+    intervals[0].started_at = first_round_started_at
+    db.add_all(intervals)
