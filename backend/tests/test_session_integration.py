@@ -284,10 +284,10 @@ def test_quit_session(client: TestClient, auth_headers, make_task):
 
     create_session_request = client.post("/sessions", json=session_input, headers=john)
 
-    john_session_id = create_session_request.json()["id"]
+    john_session = create_session_request.json()
 
     quit_session_request = client.post(
-        f"/sessions/{john_session_id}/quit", headers=john
+        f"/sessions/{john_session['id']}/quit", headers=john
     )
 
     assert quit_session_request.status_code == 200
@@ -300,6 +300,51 @@ def test_quit_session(client: TestClient, auth_headers, make_task):
     assert len(quit_session_json["session_tasks"]) == 1
     assert quit_session_json["session_tasks"][0]["task_id"] == john_task["id"]
     assert quit_session_json["session_tasks"][0]["task_title"] == john_task["title"]
+
+
+@pytest.mark.integration
+def test_quit_session_closes_only_the_open_interval(
+    client: TestClient, auth_headers, db_session
+):
+    john = auth_headers("john@example.com")
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    john_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = john_session_request.json()
+
+    quit_session_request = client.post(
+        f"/sessions/{john_session['id']}/quit", headers=john
+    )
+
+    assert quit_session_request.status_code == 200
+
+    intervals_stmnt = select(PomodoroInterval).where(
+        PomodoroInterval.pomodoro_session_id == john_session["id"]
+    )
+
+    intervals_list = db_session.scalars(intervals_stmnt).all()
+
+    assert len(intervals_list) == 7
+
+    ended_session = db_session.get(PomodoroSession, john_session["id"])
+
+    for interval in intervals_list:
+        if (interval.interval_type, interval.position) == (IntervalType.WORK, 0):
+            # Verificar que la primera ronda en curso se cerró, junto con la sesión al llamar endpoint de quit
+            assert interval.ended_at is not None
+            assert interval.ended_at == ended_session.ended_at
+        else:
+            # Verificar que las demás rondas no se tocaron
+            assert interval.started_at is None
+            assert interval.ended_at is None
 
 
 @pytest.mark.integration
