@@ -4,14 +4,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from focusflow_api.domain.pomodoro.session_enums import IntervalType, SessionStatus
-from focusflow_api.models import (
-    PomodoroInterval,
-    PomodoroMode,
-    PomodoroSession,
-    User,
-)
-from focusflow_api.security import hash_password
+from focusflow_api.domain.pomodoro.session_enums import IntervalType
+from focusflow_api.models import PomodoroInterval
 from focusflow_api.services.session_planning import (
     generate_pomodoro_intervals_for_session,
 )
@@ -20,30 +14,8 @@ PLAN = {"work_times": [25, 25, 25, 25], "break_times": [5, 5, 5]}
 
 
 @pytest.fixture(scope="function")
-def get_session_id(db_session: Session) -> int:
-    user = User(email="user_test@test.com", hashed_password=hash_password("test-123"))
-    db_session.add(user)
-    db_session.flush()
-
-    pomodoro_session = PomodoroSession(
-        owner_id=user.id,
-        mode=PomodoroMode.CLASSIC,
-        status=SessionStatus.ACTIVE,
-        planned_config={
-            "schema_version": 1,
-            "params": {
-                "mode": "classic",
-                "start_minutes": 25,
-                "break_minutes": 5,
-                "num_of_rounds": 4,
-            },
-            "plan": PLAN,
-        },
-    )
-    db_session.add(pomodoro_session)
-    db_session.flush()
-
-    return pomodoro_session.id
+def get_session_id(make_session) -> int:
+    return make_session().id
 
 
 @pytest.mark.integration

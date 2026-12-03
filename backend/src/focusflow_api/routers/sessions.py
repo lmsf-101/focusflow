@@ -94,7 +94,7 @@ def quit_session(
     pomodoro_session: PomodoroSession = Depends(get_owned_session),
 ) -> PomodoroSession:
 
-    abandon_session(pomodoro_session)
+    abandon_session(db, pomodoro_session)
 
     db.commit()
 
