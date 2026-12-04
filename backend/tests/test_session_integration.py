@@ -548,3 +548,135 @@ def test_quit_session_fails_without_user_credentials(client: TestClient, auth_he
     quit_request_with_no_header = client.post(f"/sessions/{john_session_id}/quit")
 
     assert quit_request_with_no_header.status_code == 401
+
+
+@pytest.mark.integration
+def test_create_time_entry_endpoint(client: TestClient, auth_headers, make_task):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    session_tasks = [
+        {"task_id": john_task["id"], "estimate_minutes": 25},
+    ]
+
+    session_input = {"params": params, "tasks": session_tasks}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    new_session = create_session_request.json()
+    session_task = new_session["session_tasks"][0]
+
+    create_time_entry_request = client.post(
+        f"/sessions/{new_session['id']}/tasks/{session_task['id']}/start", headers=john
+    )
+
+    assert create_time_entry_request.status_code == 201
+
+    created_time_entry = create_time_entry_request.json()
+
+    assert created_time_entry["session_task_id"] == session_task["id"]
+    assert created_time_entry["started_at"] is not None
+    assert created_time_entry["ended_at"] is None
+
+
+@pytest.mark.integration
+def test_create_time_entry_fails_if_task_is_foreign(
+    client: TestClient, auth_headers, make_task, db_session
+):
+    john = auth_headers("john@example.com")
+    jane = auth_headers("jane@example.com")
+    john_task = make_task(john)
+    jane_task = make_task(jane)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    john_session_tasks = [
+        {"task_id": john_task["id"], "estimate_minutes": 25},
+    ]
+    jane_session_tasks = [
+        {"task_id": jane_task["id"], "estimate_minutes": 25},
+    ]
+
+    john_session_input = {"params": params, "tasks": john_session_tasks}
+    jane_session_input = {"params": params, "tasks": jane_session_tasks}
+
+    john_create_session_request = client.post(
+        "/sessions", json=john_session_input, headers=john
+    )
+    jane_create_session_request = client.post(
+        "/sessions", json=jane_session_input, headers=jane
+    )
+
+    john_session = john_create_session_request.json()
+    jane_task = jane_create_session_request.json()["session_tasks"][0]
+
+    bad_time_entry_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{jane_task['id']}/start", headers=john
+    )
+
+    assert bad_time_entry_request.status_code == 404
+
+    validation_stmnt = select(PomodoroTimeEntry).where(
+        PomodoroTimeEntry.session_task_id == jane_task["id"]
+    )
+
+    assert len(db_session.scalars(validation_stmnt).all()) == 0
+
+
+@pytest.mark.integration
+def test_create_time_entry_returns_the_same_one_if_called_twice(
+    client: TestClient, auth_headers, make_task, db_session
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    session_tasks = [
+        {"task_id": john_task["id"], "estimate_minutes": 25},
+    ]
+
+    session_input = {"params": params, "tasks": session_tasks}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    new_session = create_session_request.json()
+    session_task = new_session["session_tasks"][0]
+
+    first_time_entry_request = client.post(
+        f"/sessions/{new_session['id']}/tasks/{session_task['id']}/start", headers=john
+    )
+    second_time_entry_request = client.post(
+        f"/sessions/{new_session['id']}/tasks/{session_task['id']}/start", headers=john
+    )
+
+    assert first_time_entry_request.status_code == 201
+    assert second_time_entry_request.status_code == 200
+
+    first_time_entry = first_time_entry_request.json()
+    second_time_entry = second_time_entry_request.json()
+
+    assert first_time_entry["id"] == second_time_entry["id"]
+
+    time_entries_stmnt = select(PomodoroTimeEntry).where(
+        PomodoroTimeEntry.session_task_id == session_task["id"]
+    )
+
+    assert len(db_session.scalars(time_entries_stmnt).all()) == 1

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from focusflow_api.db import get_db
@@ -11,6 +11,7 @@ from focusflow_api.domain.pomodoro.engine import PomodoroPlan
 from focusflow_api.models import (
     PomodoroSession,
     PomodoroSessionTask,
+    PomodoroTimeEntry,
     SessionStatus,
     User,
 )
@@ -19,6 +20,7 @@ from focusflow_api.schemas import (
     PlanResponse,
     PomodoroSessionCreate,
     PomodoroSessionRead,
+    PomodoroTimeEntryRead,
 )
 from focusflow_api.services.session_lifecycle import abandon_session
 from focusflow_api.services.session_planning import (
@@ -26,6 +28,7 @@ from focusflow_api.services.session_planning import (
     create_plan_from_request,
     generate_pomodoro_intervals_for_session,
 )
+from focusflow_api.services.session_time_entries import start_time_entry_for_task
 
 router = APIRouter(tags=["sessions"], prefix="/sessions")
 
@@ -99,3 +102,33 @@ def quit_session(
     db.commit()
 
     return pomodoro_session
+
+
+@router.post(
+    "/{session_id}/tasks/{session_task_id}/start",
+    response_model=PomodoroTimeEntryRead,
+    status_code=201,
+)
+def start_time_entry(
+    response: Response,
+    session_task_id: int,
+    db: Session = Depends(get_db),
+    pomodoro_session: PomodoroSession = Depends(get_owned_session),
+) -> PomodoroTimeEntry:
+
+    session_task = db.get(PomodoroSessionTask, session_task_id)
+
+    if session_task is None or session_task.pomodoro_session_id != pomodoro_session.id:
+        raise HTTPException(
+            status_code=404, detail="Session task not found in this session"
+        )
+
+    pomodoro_time_entry, is_time_entry_new = start_time_entry_for_task(
+        db, pomodoro_session.id, session_task_id
+    )
+
+    if not is_time_entry_new:
+        response.status_code = status.HTTP_200_OK
+
+    db.commit()
+    return pomodoro_time_entry

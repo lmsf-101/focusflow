@@ -352,3 +352,11 @@ class PomodoroSessionRead(BaseModel):
     ended_at: datetime | None
     planned_config: PlannedConfig
     session_tasks: list[PomodoroSessionTaskRead]
+
+
+class PomodoroTimeEntryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    session_task_id: int
+    started_at: datetime
+    ended_at: datetime | None
