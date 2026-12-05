@@ -2,6 +2,7 @@ from focusflow_api.domain.pomodoro.errors import InvalidTransitionError
 from focusflow_api.domain.pomodoro.session_enums import SessionEvent, SessionStatus
 
 TRANSITIONS: dict[tuple[SessionStatus, SessionEvent], SessionStatus] = {
+    (SessionStatus.ACTIVE, SessionEvent.START_TASK): SessionStatus.ACTIVE,
     (SessionStatus.ACTIVE, SessionEvent.REGISTER_INTERVAL): SessionStatus.ACTIVE,
     (SessionStatus.ACTIVE, SessionEvent.COMPLETE_SESSION): SessionStatus.COMPLETED,
     (SessionStatus.ACTIVE, SessionEvent.QUIT_SESSION): SessionStatus.ABANDONED,

@@ -16,6 +16,12 @@ from focusflow_api.domain.pomodoro.session_state import transition
         ),
         pytest.param(
             SessionStatus.ACTIVE,
+            SessionEvent.START_TASK,
+            SessionStatus.ACTIVE,
+            id="Active + Start Task == Active",
+        ),
+        pytest.param(
+            SessionStatus.ACTIVE,
             SessionEvent.COMPLETE_SESSION,
             SessionStatus.COMPLETED,
             id="Active + Complete Session == Completed",
@@ -53,6 +59,11 @@ def test_valid_session_transition(
         ),
         pytest.param(
             SessionStatus.COMPLETED,
+            SessionEvent.START_TASK,
+            id="Completed + Start Task",
+        ),
+        pytest.param(
+            SessionStatus.COMPLETED,
             SessionEvent.COMPLETE_SESSION,
             id="Completed + Complete Session",
         ),
@@ -70,6 +81,11 @@ def test_valid_session_transition(
             SessionStatus.ABANDONED,
             SessionEvent.REGISTER_INTERVAL,
             id="Abandoned + Register Interval",
+        ),
+        pytest.param(
+            SessionStatus.ABANDONED,
+            SessionEvent.START_TASK,
+            id="Abandoned + Start Task",
         ),
         pytest.param(
             SessionStatus.ABANDONED,
