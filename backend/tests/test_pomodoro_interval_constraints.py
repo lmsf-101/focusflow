@@ -169,3 +169,73 @@ def test_pomodoro_interval_fails_if_unique_constraint_is_not_met(
         exc_info.value.orig.diag.constraint_name
         == "uq_pomodoro_interval_session_id_interval_type_position"
     )
+
+
+@pytest.mark.integration
+def test_open_pomodoro_interval(db_session, get_session_id):
+    pomodoro_interval = PomodoroInterval(
+        pomodoro_session_id=get_session_id,
+        interval_type=IntervalType.WORK,
+        position=0,
+        planned_minutes=20,
+        started_at=datetime.now(UTC),
+    )
+
+    db_session.add(pomodoro_interval)
+    db_session.flush()
+
+    assert pomodoro_interval.id is not None
+    assert pomodoro_interval.started_at is not None
+    assert pomodoro_interval.ended_at is None
+
+
+@pytest.mark.integration
+def test_pomodoro_interval_accepts_same_position_but_different_interval_type(
+    db_session, get_session_id
+):
+    work_interval = PomodoroInterval(
+        pomodoro_session_id=get_session_id,
+        interval_type=IntervalType.WORK,
+        position=0,
+        planned_minutes=20,
+    )
+
+    db_session.add(work_interval)
+    db_session.flush()
+
+    break_interval = PomodoroInterval(
+        pomodoro_session_id=get_session_id,
+        interval_type=IntervalType.BREAK,
+        position=0,
+        planned_minutes=5,
+    )
+
+    db_session.add(break_interval)
+    db_session.flush()
+
+    assert work_interval.id is not None
+    assert break_interval.id is not None
+
+
+@pytest.mark.integration
+def test_pomodoro_interval_accepts_started_at_ended_at_with_same_value(
+    db_session, get_session_id
+):
+
+    test_datetime = datetime.now(UTC)
+
+    work_interval = PomodoroInterval(
+        pomodoro_session_id=get_session_id,
+        interval_type=IntervalType.WORK,
+        position=0,
+        planned_minutes=20,
+        started_at=test_datetime,
+        ended_at=test_datetime,
+    )
+
+    db_session.add(work_interval)
+    db_session.flush()
+
+    assert work_interval.id is not None
+
+    assert work_interval.started_at == work_interval.ended_at
