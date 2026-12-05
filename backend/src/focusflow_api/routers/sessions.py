@@ -124,7 +124,7 @@ def start_time_entry(
         )
 
     pomodoro_time_entry, is_time_entry_new = start_time_entry_for_task(
-        db, pomodoro_session.id, session_task_id
+        db, pomodoro_session, session_task_id
     )
 
     if not is_time_entry_new:

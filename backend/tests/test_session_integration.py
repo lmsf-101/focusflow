@@ -551,7 +551,7 @@ def test_quit_session_fails_without_user_credentials(client: TestClient, auth_he
 
 
 @pytest.mark.integration
-def test_create_time_entry_endpoint(client: TestClient, auth_headers, make_task):
+def test_start_time_entry_endpoint(client: TestClient, auth_headers, make_task):
     john = auth_headers("john@example.com")
     john_task = make_task(john)
 
@@ -587,7 +587,7 @@ def test_create_time_entry_endpoint(client: TestClient, auth_headers, make_task)
 
 
 @pytest.mark.integration
-def test_create_time_entry_fails_if_task_is_foreign(
+def test_start_time_entry_fails_if_task_is_foreign(
     client: TestClient, auth_headers, make_task, db_session
 ):
     john = auth_headers("john@example.com")
@@ -636,7 +636,7 @@ def test_create_time_entry_fails_if_task_is_foreign(
 
 
 @pytest.mark.integration
-def test_create_time_entry_returns_the_same_one_if_called_twice(
+def test_start_time_entry_returns_the_same_one_if_called_twice(
     client: TestClient, auth_headers, make_task, db_session
 ):
     john = auth_headers("john@example.com")
@@ -680,3 +680,101 @@ def test_create_time_entry_returns_the_same_one_if_called_twice(
     )
 
     assert len(db_session.scalars(time_entries_stmnt).all()) == 1
+
+
+@pytest.mark.integration
+def test_start_time_entry_fails_after_user_quit_session(
+    client: TestClient, auth_headers, make_task, db_session
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    session_tasks = [
+        {"task_id": john_task["id"], "estimate_minutes": 25},
+    ]
+
+    session_input = {"params": params, "tasks": session_tasks}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    john_session = create_session_request.json()
+    session_task = john_session["session_tasks"][0]
+
+    quit_session_request = client.post(
+        f"/sessions/{john_session['id']}/quit", headers=john
+    )
+
+    assert quit_session_request.status_code == 200
+
+    create_time_entry_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{session_task['id']}/start", headers=john
+    )
+
+    assert create_time_entry_request.status_code == 409
+
+    time_entries_stmnt = select(PomodoroTimeEntry).where(
+        PomodoroTimeEntry.session_task_id == session_task["id"]
+    )
+
+    assert len(db_session.scalars(time_entries_stmnt).all()) == 0
+
+
+@pytest.mark.integration
+def test_start_time_entry_for_one_task_automatically_ends_any_current_open_tasks(
+    client: TestClient, auth_headers, make_task, db_session
+):
+    john = auth_headers("john@example.com")
+    task1 = make_task(john)
+    task2 = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    session_tasks = [
+        {"task_id": task1["id"], "estimate_minutes": 25},
+        {"task_id": task2["id"], "estimate_minutes": 25},
+    ]
+
+    session_input = {"params": params, "tasks": session_tasks}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    new_session = create_session_request.json()
+    session_task1 = new_session["session_tasks"][0]
+    session_task2 = new_session["session_tasks"][1]
+
+    first_time_entry_request = client.post(
+        f"/sessions/{new_session['id']}/tasks/{session_task1['id']}/start", headers=john
+    )
+    assert first_time_entry_request.status_code == 201
+
+    second_time_entry_request = client.post(
+        f"/sessions/{new_session['id']}/tasks/{session_task2['id']}/start", headers=john
+    )
+    assert second_time_entry_request.status_code == 201
+
+    first_task_stmnt = select(PomodoroTimeEntry).where(
+        PomodoroTimeEntry.session_task_id == session_task1["id"]
+    )
+    second_task_stmnt = select(PomodoroTimeEntry).where(
+        PomodoroTimeEntry.session_task_id == session_task2["id"]
+    )
+
+    first_task = db_session.scalar(first_task_stmnt)
+    second_task = db_session.scalar(second_task_stmnt)
+
+    assert first_task.ended_at is not None
+    assert first_task.ended_at == second_task.started_at
+
+    assert second_task.ended_at is None

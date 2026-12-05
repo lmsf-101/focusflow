@@ -8,6 +8,7 @@ class SessionStatus(str, Enum):
 
 
 class SessionEvent(str, Enum):
+    START_TASK = "start_task"
     REGISTER_INTERVAL = "register_interval"
     COMPLETE_SESSION = "complete_session"
     QUIT_SESSION = "quit_session"

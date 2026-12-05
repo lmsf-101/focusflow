@@ -3,18 +3,16 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import select
 
-from focusflow_api.models import PomodoroSessionTask, PomodoroTimeEntry
+from focusflow_api.domain.pomodoro.session_enums import SessionEvent
+from focusflow_api.domain.pomodoro.session_state import transition
+from focusflow_api.models import PomodoroSession, PomodoroSessionTask, PomodoroTimeEntry
 
 
-def _check_for_existing_time_entry(db, session_id, session_task_id):
-    open_time_entries = get_open_time_entries(db, session_id)
-
+def _check_for_existing_time_entry(
+    time_entries: list[PomodoroTimeEntry], session_task_id: int
+) -> PomodoroTimeEntry | None:
     existing_entry = next(
-        (
-            entry
-            for entry in open_time_entries
-            if entry.session_task_id == session_task_id
-        ),
+        (entry for entry in time_entries if entry.session_task_id == session_task_id),
         None,
     )
 
@@ -55,17 +53,29 @@ def get_time_entries(db: Session, session_id: int) -> list[PomodoroTimeEntry]:
 
 
 def start_time_entry_for_task(
-    db: Session, session_id: int, session_task_id: int
+    db: Session, pomodoro_session: PomodoroSession, session_task_id: int
 ) -> tuple[PomodoroTimeEntry, bool]:
 
-    existing_entry = _check_for_existing_time_entry(db, session_id, session_task_id)
+    # Validar que la session esta en un estado valido para iniciar un tramo
+    _ = transition(pomodoro_session.status, SessionEvent.START_TASK)
 
+    # Recuperar los tramos abiertos
+    open_entries = get_open_time_entries(db, pomodoro_session.id)
+    existing_entry = _check_for_existing_time_entry(open_entries, session_task_id)
+
+    # Si se trata de la misma tarea, regresala y marcarlo como tramo existente, no nuevo
     if existing_entry is not None:
         return existing_entry, False
 
+    time_entry_datetime = datetime.now(UTC)
+
+    # Cerrar los demás tramos abiertos
+    for entry in open_entries:
+        entry.ended_at = time_entry_datetime
+
     new_time_entry = PomodoroTimeEntry(
         session_task_id=session_task_id,
-        started_at=datetime.now(UTC),
+        started_at=time_entry_datetime,
     )
 
     db.add(new_time_entry)
