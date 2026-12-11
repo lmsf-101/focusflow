@@ -72,7 +72,19 @@ def get_owned_session(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> PomodoroSession:
-    return get_owned_model_or_404(db, PomodoroSession, session_id, user.id)
+
+    stmnt = (
+        select(PomodoroSession)
+        .where(PomodoroSession.id == session_id, PomodoroSession.owner_id == user.id)
+        .with_for_update()
+    )
+
+    pomodoro_session = db.execute(stmnt).scalar_one_or_none()
+
+    if pomodoro_session is None:
+        raise HTTPException(status_code=404, detail="Pomodoro Session was not found")
+
+    return pomodoro_session
 
 
 def get_owned_model_or_404[T](
