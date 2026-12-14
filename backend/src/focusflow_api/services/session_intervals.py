@@ -6,6 +6,7 @@ from sqlalchemy.sql import select
 from focusflow_api.domain.pomodoro.interval_order import next_interval_key
 from focusflow_api.domain.pomodoro.session_enums import IntervalType
 from focusflow_api.models import PomodoroInterval, PomodoroSession
+from focusflow_api.services.session_time_entries import get_open_time_entries
 
 
 def get_interval(
@@ -49,12 +50,15 @@ def finish_interval(
 ) -> tuple[PomodoroInterval, PomodoroInterval | None]:
 
     finish_datetime = datetime.now(UTC)
+    interval.ended_at = finish_datetime
+
+    if interval.interval_type == IntervalType.WORK:
+        for time_entry in get_open_time_entries(db, pomodoro_session.id):
+            time_entry.ended_at = finish_datetime
 
     next_interval_type, next_interval_position = next_interval_key(
         interval.interval_type, interval.position
     )
-
-    interval.ended_at = finish_datetime
 
     next_interval = get_interval_by_key(
         db=db,

@@ -5,7 +5,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from focusflow_api.domain.pomodoro.session_enums import IntervalType
-from focusflow_api.models import PomodoroInterval, PomodoroSession, PomodoroTimeEntry
+from focusflow_api.models import (
+    PomodoroInterval,
+    PomodoroSession,
+    PomodoroSessionTask,
+    PomodoroTimeEntry,
+)
 from focusflow_api.services.session_intervals import get_open_interval
 
 
@@ -819,3 +824,41 @@ def test_finish_work_round_opens_break_round(
         finish_round_data["next"]["started_at"]
         == finish_round_data["finished"]["ended_at"]
     )
+
+
+@pytest.mark.integration
+def test_finish_round_closes_open_time_entries(
+    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    EXPECTED_MINUTES = 5
+
+    john_session, time_entry = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=EXPECTED_MINUTES, seconds=58),
+    )
+
+    interval = get_open_interval(db_session, john_session["id"])
+    interval_id = interval.id
+
+    finish_round_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{interval_id}/finish", headers=john
+    )
+
+    assert finish_round_request.status_code == 200
+
+    finished_interval = db_session.get(PomodoroInterval, interval_id)
+
+    assert finished_interval.ended_at is not None
+
+    closed_time_entry = db_session.get(PomodoroTimeEntry, time_entry.id)
+
+    assert closed_time_entry is not None
+    assert closed_time_entry.ended_at == finished_interval.ended_at
+
+    john_task = db_session.get(
+        PomodoroSessionTask, john_session["session_tasks"][0]["id"]
+    )
+
+    assert john_task.actual_minutes == 0
