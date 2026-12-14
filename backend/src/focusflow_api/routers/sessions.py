@@ -16,12 +16,14 @@ from focusflow_api.models import (
     User,
 )
 from focusflow_api.schemas import (
+    FinishIntervalResponse,
     PlanRequest,
     PlanResponse,
     PomodoroSessionCreate,
     PomodoroSessionRead,
     PomodoroTimeEntryRead,
 )
+from focusflow_api.services.session_intervals import finish_interval, get_interval
 from focusflow_api.services.session_lifecycle import abandon_session
 from focusflow_api.services.session_planning import (
     build_planned_config,
@@ -132,3 +134,29 @@ def start_time_entry(
 
     db.commit()
     return pomodoro_time_entry
+
+
+@router.post(
+    "/{session_id}/intervals/{interval_id}/finish",
+    response_model=FinishIntervalResponse,
+)
+def end_round(
+    interval_id: int,
+    db: Session = Depends(get_db),
+    pomodoro_session: PomodoroSession = Depends(get_owned_session),
+) -> FinishIntervalResponse:
+
+    # Verificar que exista la ronda de antemano y corresponde a la sesion
+    interval = get_interval(
+        db=db, interval_id=interval_id, session_id=pomodoro_session.id
+    )
+
+    if interval is None:
+        raise HTTPException(status_code=404, detail="Interval was not found")
+
+    finished_interval, next_interval = finish_interval(
+        db=db, pomodoro_session=pomodoro_session, interval=interval
+    )
+
+    db.commit()
+    return FinishIntervalResponse(finished=finished_interval, next=next_interval)

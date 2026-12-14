@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from focusflow_api.domain.pomodoro.session_enums import IntervalType
 from focusflow_api.models import PomodoroInterval, PomodoroSession, PomodoroTimeEntry
+from focusflow_api.services.session_intervals import get_open_interval
 
 
 # Fábrica: crea una sesión (POST) con una tarea e inserta, con db_session, un tramo
@@ -778,3 +779,43 @@ def test_start_time_entry_for_one_task_automatically_ends_any_current_open_tasks
     assert first_task.ended_at == second_task.started_at
 
     assert second_task.ended_at is None
+
+
+@pytest.mark.integration
+def test_finish_work_round_opens_break_round(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    session_input = {"params": params}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    new_session = create_session_request.json()
+
+    interval = get_open_interval(db_session, new_session["id"])
+    interval_id = interval.id
+
+    finish_round_request = client.post(
+        f"/sessions/{new_session['id']}/intervals/{interval_id}/finish", headers=john
+    )
+
+    assert finish_round_request.status_code == 200
+
+    finish_round_data = finish_round_request.json()
+
+    assert finish_round_data["finished"]["id"] == interval_id
+    assert finish_round_data["next"]["interval_type"] == IntervalType.BREAK
+    assert finish_round_data["next"]["position"] == 0
+    assert finish_round_data["next"]["started_at"] is not None
+    assert (
+        finish_round_data["next"]["started_at"]
+        == finish_round_data["finished"]["ended_at"]
+    )

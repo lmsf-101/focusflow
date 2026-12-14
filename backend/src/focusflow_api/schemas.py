@@ -17,6 +17,7 @@ from focusflow_api.domain.pomodoro.curves import (
     MIN_RATE,
 )
 from focusflow_api.domain.pomodoro.engine import FLEXIBLE_BREAK_RATIO
+from focusflow_api.domain.pomodoro.session_enums import IntervalType
 from focusflow_api.models import (
     MAX_POMODORO_PRESET_NAME_LENGTH,
     MAX_TASK_TITLE_LENGTH,
@@ -354,9 +355,24 @@ class PomodoroSessionRead(BaseModel):
     session_tasks: list[PomodoroSessionTaskRead]
 
 
+class PomodoroIntervalRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    interval_type: IntervalType
+    position: int
+    started_at: datetime | None
+    ended_at: datetime | None
+
+
 class PomodoroTimeEntryRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     session_task_id: int
     started_at: datetime
     ended_at: datetime | None
+
+
+class FinishIntervalResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    finished: PomodoroIntervalRead
+    next: PomodoroIntervalRead | None
