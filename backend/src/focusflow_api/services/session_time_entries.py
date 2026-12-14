@@ -52,6 +52,25 @@ def get_time_entries(db: Session, session_id: int) -> list[PomodoroTimeEntry]:
     return list(db.scalars(stmnt).all())
 
 
+def settle_time_entries(
+    db: Session, pomodoro_session: PomodoroSession, ended_at: datetime
+):
+    total_seconds_by_task = {t.id: 0.0 for t in pomodoro_session.session_tasks}
+    time_entries = get_time_entries(db, pomodoro_session.id)
+    for time_entry in time_entries:
+        end_time = time_entry.ended_at or ended_at
+
+        time_entry_delta = end_time - time_entry.started_at
+        total_seconds_by_task[time_entry.session_task_id] += (
+            time_entry_delta.total_seconds()
+        )
+
+        db.delete(time_entry)
+
+    for task in pomodoro_session.session_tasks:
+        task.actual_minutes += int(total_seconds_by_task[task.id] // 60)
+
+
 def start_time_entry_for_task(
     db: Session, pomodoro_session: PomodoroSession, session_task_id: int
 ) -> tuple[PomodoroTimeEntry, bool]:
