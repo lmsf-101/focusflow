@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import select
 
+from focusflow_api.domain.pomodoro.errors import PomodoroConflictError
 from focusflow_api.domain.pomodoro.interval_order import next_interval_key
 from focusflow_api.domain.pomodoro.session_enums import IntervalType, SessionEvent
 from focusflow_api.domain.pomodoro.session_state import transition
@@ -51,6 +52,12 @@ def finish_interval(
 ) -> tuple[PomodoroInterval, PomodoroInterval | None]:
 
     _ = transition(pomodoro_session.status, SessionEvent.REGISTER_INTERVAL)
+
+    # Una ronda que aún no empezó no se puede terminar. Se lanza un PomodoroConflictError (409)
+    if interval.started_at is None:
+        raise PomodoroConflictError(
+            "The interval has not started yet; finish the previous interval first"
+        )
 
     finish_datetime = datetime.now(UTC)
     interval.ended_at = finish_datetime

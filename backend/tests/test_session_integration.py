@@ -11,7 +11,10 @@ from focusflow_api.models import (
     PomodoroSessionTask,
     PomodoroTimeEntry,
 )
-from focusflow_api.services.session_intervals import get_open_interval
+from focusflow_api.services.session_intervals import (
+    get_interval_by_key,
+    get_open_interval,
+)
 
 
 # Fábrica: crea una sesión (POST) con una tarea e inserta, con db_session, un tramo
@@ -1058,3 +1061,38 @@ def test_finish_request_for_an_inactive_session_returns_409(
     )
 
     assert finish_work_request.status_code == 409
+
+
+@pytest.mark.integration
+def test_finish_request_fails_when_trying_to_end_break_round_without_starting_it_first(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    # Recuperar el intervalo creado
+    break_interval = get_interval_by_key(
+        db=db_session,
+        session_id=john_session["id"],
+        interval_type=IntervalType.BREAK,
+        position=0,
+    )
+
+    bad_finish_break_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{break_interval.id}/finish",
+        headers=john,
+    )
+
+    assert bad_finish_break_request.status_code == 409
