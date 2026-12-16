@@ -959,3 +959,66 @@ def test_time_entry_fails_during_a_break_round(
     )
 
     assert start_task_on_break_request.status_code == 409
+
+
+@pytest.mark.integration
+def test_finish_request_with_non_existent_interval_returns_404(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    RANDOM_INTERVAL_ID = -9
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{RANDOM_INTERVAL_ID}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 404
+
+
+@pytest.mark.integration
+def test_finish_request_for_different_session_returns_404(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_1_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    create_session_2_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    session_1 = create_session_1_request.json()
+    session_2 = create_session_2_request.json()
+
+    session_interval_2 = get_open_interval(db_session, session_2["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{session_1['id']}/intervals/{session_interval_2.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 404
