@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import select
 
 from focusflow_api.domain.pomodoro.interval_order import next_interval_key
-from focusflow_api.domain.pomodoro.session_enums import IntervalType
+from focusflow_api.domain.pomodoro.session_enums import IntervalType, SessionEvent
+from focusflow_api.domain.pomodoro.session_state import transition
 from focusflow_api.models import PomodoroInterval, PomodoroSession
 from focusflow_api.services.session_time_entries import get_open_time_entries
 
@@ -48,6 +49,8 @@ def get_interval_by_key(
 def finish_interval(
     db: Session, pomodoro_session: PomodoroSession, interval: PomodoroInterval
 ) -> tuple[PomodoroInterval, PomodoroInterval | None]:
+
+    _ = transition(pomodoro_session.status, SessionEvent.REGISTER_INTERVAL)
 
     finish_datetime = datetime.now(UTC)
     interval.ended_at = finish_datetime

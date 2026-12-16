@@ -1022,3 +1022,39 @@ def test_finish_request_for_different_session_returns_404(
     )
 
     assert finish_work_request.status_code == 404
+
+
+@pytest.mark.integration
+def test_finish_request_for_an_inactive_session_returns_409(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    # Recuperar el intervalo creado
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    quit_session_request = client.post(
+        f"/sessions/{john_session['id']}/quit", headers=john
+    )
+
+    assert quit_session_request.status_code == 200
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 409
