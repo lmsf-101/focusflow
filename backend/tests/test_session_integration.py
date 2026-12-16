@@ -896,30 +896,66 @@ def test_finish_break_round_opens_new_work_round(
     break_interval = finish_work_request.json()["next"]
     break_interval_id = break_interval["id"]
 
-    # --- Ejecutar (TODO 1) ---
-    # TODO 1: termina el descanso. Mismo endpoint, con `break_interval_id`.
-
     finish_break_request = client.post(
         f"/sessions/{john_session['id']}/intervals/{break_interval_id}/finish",
         headers=john,
     )
 
-    # --- Comprobar (TODO 2) ---
-    # TODO 2: status 200.
     assert finish_break_request.status_code == 200
-    # TODO 3: `finished` es el descanso que pediste cerrar (su id).
     finish_break_data = finish_break_request.json()
 
     assert finish_break_data["finished"]["id"] == break_interval_id
-    # TODO 4: `next` es una ronda de trabajo (IntervalType.WORK) en la posición 1.
 
     assert finish_break_data["next"]["interval_type"] == IntervalType.WORK
     assert finish_break_data["next"]["position"] == 1
-
-    # TODO 5: `next.started_at` no es None y es igual a `finished.ended_at`.
 
     assert finish_break_data["next"]["started_at"] is not None
     assert (
         finish_break_data["next"]["started_at"]
         == finish_break_data["finished"]["ended_at"]
     )
+
+
+@pytest.mark.integration
+def test_time_entry_fails_during_a_break_round(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    tasks = [
+        {
+            "task_id": john_task["id"],
+            "estimate_minutes": 25,
+        }
+    ]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": tasks}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    john_session_task_id = john_session["session_tasks"][0]["id"]
+
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 200
+
+    start_task_on_break_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{john_session_task_id}/start",
+        headers=john,
+    )
+
+    assert start_task_on_break_request.status_code == 409

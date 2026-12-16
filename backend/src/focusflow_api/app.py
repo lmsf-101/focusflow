@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from focusflow_api.config import Settings, get_settings
 from focusflow_api.domain.pomodoro.errors import (
     InvalidTransitionError,
+    PomodoroConflictError,
     PomodoroValidationError,
 )
 from focusflow_api.logging import configure_logging
@@ -89,6 +90,13 @@ def create_app():
     @app.exception_handler(InvalidTransitionError)
     async def invalid_transition_exception_handler(
         request: Request, exc: InvalidTransitionError
+    ):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    # Manejador para excepcion PomodoroConflictError
+    @app.exception_handler(PomodoroConflictError)
+    async def pomodoro_conflict_exception_handler(
+        request: Request, exc: PomodoroConflictError
     ):
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 

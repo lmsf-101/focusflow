@@ -23,6 +23,10 @@ class PomodoroPlanError(PomodoroError):
     pass
 
 
+class PomodoroConflictError(PomodoroError):
+    pass
+
+
 class InvalidTransitionError(PomodoroError):
     def __init__(
         self, session_status: SessionStatus, session_event: SessionEvent
