@@ -3,9 +3,11 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import select
 
-from focusflow_api.domain.pomodoro.session_enums import SessionEvent
+from focusflow_api.domain.pomodoro.errors import PomodoroConflictError
+from focusflow_api.domain.pomodoro.session_enums import IntervalType, SessionEvent
 from focusflow_api.domain.pomodoro.session_state import transition
 from focusflow_api.models import PomodoroSession, PomodoroSessionTask, PomodoroTimeEntry
+from focusflow_api.services.session_interval_queries import get_open_interval
 
 
 def _check_for_existing_time_entry(
@@ -77,6 +79,12 @@ def start_time_entry_for_task(
 
     # Validar que la session esta en un estado valido para iniciar un tramo
     _ = transition(pomodoro_session.status, SessionEvent.START_TASK)
+
+    # Buscar la ronda abierta y verificar si es una ronda tipo trabajo o no
+    open_interval = get_open_interval(db=db, session_id=pomodoro_session.id)
+
+    if open_interval is not None and open_interval.interval_type == IntervalType.BREAK:
+        raise PomodoroConflictError("Time entry cannot be created during a break round")
 
     # Recuperar los tramos abiertos
     open_entries = get_open_time_entries(db, pomodoro_session.id)

@@ -8,8 +8,6 @@ from focusflow_api.dependencies import (
     get_owned_tasks_or_404,
 )
 from focusflow_api.domain.pomodoro.engine import PomodoroPlan
-from focusflow_api.domain.pomodoro.errors import PomodoroConflictError
-from focusflow_api.domain.pomodoro.session_enums import IntervalType
 from focusflow_api.models import (
     PomodoroSession,
     PomodoroSessionTask,
@@ -25,10 +23,7 @@ from focusflow_api.schemas import (
     PomodoroSessionRead,
     PomodoroTimeEntryRead,
 )
-from focusflow_api.services.session_interval_queries import (
-    get_interval,
-    get_open_interval,
-)
+from focusflow_api.services.session_interval_queries import get_interval
 from focusflow_api.services.session_intervals import finish_interval
 from focusflow_api.services.session_lifecycle import abandon_session
 from focusflow_api.services.session_planning import (
@@ -123,12 +118,6 @@ def start_time_entry(
     db: Session = Depends(get_db),
     pomodoro_session: PomodoroSession = Depends(get_owned_session),
 ) -> PomodoroTimeEntry:
-
-    # Revisar que la ronda sea de trabajo, no se acepta abrir un tramo en un descanso
-    open_interval = get_open_interval(db=db, session_id=pomodoro_session.id)
-
-    if open_interval is not None and open_interval.interval_type == IntervalType.BREAK:
-        raise PomodoroConflictError("Time entry cannot be created during a break round")
 
     session_task = db.get(PomodoroSessionTask, session_task_id)
 
