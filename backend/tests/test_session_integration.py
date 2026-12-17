@@ -1148,7 +1148,9 @@ def test_finish_request_for_the_same_round_is_idempotent(
 
 
 @pytest.mark.integration
-def test_finish_request_for_last_round(client: TestClient, db_session, auth_headers):
+def test_finish_request_for_last_round_completes_session(
+    client: TestClient, db_session, auth_headers
+):
     john = auth_headers("john@example.com")
 
     params = {
@@ -1185,3 +1187,63 @@ def test_finish_request_for_last_round(client: TestClient, db_session, auth_head
 
     assert john_pomodoro_session.status == SessionStatus.COMPLETED
     assert john_pomodoro_session.ended_at is not None
+
+
+@pytest.mark.integration
+def test_finish_request_for_last_round_adds_time_entries_for_session_task(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 1,
+    }
+
+    session_tasks_input = [{"task_id": john_task["id"], "estimate_minutes": 25}]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": session_tasks_input}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    time_entry = PomodoroTimeEntry(
+        session_task_id=john_session["session_tasks"][0]["id"],
+        started_at=datetime.now(UTC)
+        - timedelta(
+            minutes=5,
+            seconds=55,
+        ),
+    )
+
+    db_session.add(time_entry)
+    db_session.flush()
+
+    get_time_entries_stmnt = select(PomodoroTimeEntry)
+
+    time_entries_list = db_session.execute(get_time_entries_stmnt).scalars().all()
+
+    assert len(time_entries_list) == 1
+
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert finish_work_request.status_code == 200
+
+    get_task_stmnt = select(PomodoroSessionTask).where(
+        PomodoroSessionTask.id == john_session["session_tasks"][0]["id"]
+    )
+
+    updated_task = db_session.scalar(get_task_stmnt)
+    assert updated_task.actual_minutes == 5
+
+    time_entries_list = db_session.execute(get_time_entries_stmnt).scalars().all()
+
+    assert len(time_entries_list) == 0

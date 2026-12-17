@@ -8,7 +8,10 @@ from focusflow_api.domain.pomodoro.interval_order import next_interval_key
 from focusflow_api.domain.pomodoro.session_enums import IntervalType, SessionEvent
 from focusflow_api.domain.pomodoro.session_state import transition
 from focusflow_api.models import PomodoroInterval, PomodoroSession
-from focusflow_api.services.session_time_entries import get_open_time_entries
+from focusflow_api.services.session_time_entries import (
+    get_open_time_entries,
+    settle_time_entries,
+)
 
 
 def get_interval(
@@ -83,9 +86,14 @@ def finish_interval(
             time_entry.ended_at = finish_datetime
 
     if next_interval is None:
+        settle_time_entries(
+            db=db, pomodoro_session=pomodoro_session, ended_at=finish_datetime
+        )
+
         pomodoro_session.status = transition(
             pomodoro_session.status, SessionEvent.COMPLETE_SESSION
         )
+
         pomodoro_session.ended_at = finish_datetime
         return (interval, None)
 
