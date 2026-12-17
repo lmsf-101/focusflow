@@ -1082,7 +1082,7 @@ def test_finish_request_fails_when_trying_to_end_break_round_without_starting_it
 
     john_session = create_session_request.json()
 
-    # Recuperar el intervalo creado
+    # Recuperar el intervalo de descanso
     break_interval = get_interval_by_key(
         db=db_session,
         session_id=john_session["id"],
@@ -1096,3 +1096,52 @@ def test_finish_request_fails_when_trying_to_end_break_round_without_starting_it
     )
 
     assert bad_finish_break_request.status_code == 409
+
+
+@pytest.mark.integration
+def test_finish_request_for_the_same_round_is_idempotent(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 200
+
+    first_request_data = finish_work_request.json()
+
+    duplicated_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert duplicated_request.status_code == 200
+
+    duplicated_request_data = duplicated_request.json()
+
+    assert (
+        first_request_data["finished"]["ended_at"]
+        == duplicated_request_data["finished"]["ended_at"]
+    )
+    assert first_request_data["next"]["id"] == duplicated_request_data["next"]["id"]
+    assert (
+        first_request_data["next"]["started_at"]
+        == duplicated_request_data["next"]["started_at"]
+    )

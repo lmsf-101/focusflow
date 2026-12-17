@@ -59,13 +59,7 @@ def finish_interval(
             "The interval has not started yet; finish the previous interval first"
         )
 
-    finish_datetime = datetime.now(UTC)
-    interval.ended_at = finish_datetime
-
-    if interval.interval_type == IntervalType.WORK:
-        for time_entry in get_open_time_entries(db, pomodoro_session.id):
-            time_entry.ended_at = finish_datetime
-
+    # La sucesora se busca antes de modificar:
     next_interval_type, next_interval_position = next_interval_key(
         interval.interval_type, interval.position
     )
@@ -76,6 +70,17 @@ def finish_interval(
         interval_type=next_interval_type,
         position=next_interval_position,
     )
+
+    # Si la ronda ya estaba cerrada, regresar junto con la sucesora sin modificar nada (200)
+    if interval.ended_at is not None:
+        return (interval, next_interval)
+
+    finish_datetime = datetime.now(UTC)
+    interval.ended_at = finish_datetime
+
+    if interval.interval_type == IntervalType.WORK:
+        for time_entry in get_open_time_entries(db, pomodoro_session.id):
+            time_entry.ended_at = finish_datetime
 
     if next_interval is None:
         return (interval, None)
