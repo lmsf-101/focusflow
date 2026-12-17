@@ -1247,3 +1247,50 @@ def test_finish_request_for_last_round_adds_time_entries_for_session_task(
     time_entries_list = db_session.execute(get_time_entries_stmnt).scalars().all()
 
     assert len(time_entries_list) == 0
+
+
+@pytest.mark.integration
+def test_duplicated_finish_request_for_last_round_is_idempotent(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 1,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert finish_work_request.status_code == 200
+
+    finish_work_json = finish_work_request.json()
+
+    finished_round_1 = finish_work_json["finished"]
+    next_round_1 = finish_work_json["next"]
+
+    duplicated_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert duplicated_request.status_code == 200
+
+    duplicated_json = duplicated_request.json()
+
+    finished_round_2 = duplicated_json["finished"]
+    next_round_2 = duplicated_json["next"]
+
+    assert next_round_1 is None
+    assert next_round_2 is None
+    assert finished_round_1["ended_at"] == finished_round_2["ended_at"]
