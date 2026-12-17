@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from focusflow_api.domain.pomodoro.session_enums import SessionEvent
 from focusflow_api.domain.pomodoro.session_state import transition
 from focusflow_api.models import PomodoroSession
-from focusflow_api.services.session_intervals import get_open_interval
+from focusflow_api.services.session_interval_queries import get_open_interval
 from focusflow_api.services.session_time_entries import (
     settle_time_entries,
 )
