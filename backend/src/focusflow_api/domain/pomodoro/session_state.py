@@ -7,6 +7,8 @@ TRANSITIONS: dict[tuple[SessionStatus, SessionEvent], SessionStatus] = {
     (SessionStatus.ACTIVE, SessionEvent.COMPLETE_SESSION): SessionStatus.COMPLETED,
     (SessionStatus.ACTIVE, SessionEvent.QUIT_SESSION): SessionStatus.ABANDONED,
     (SessionStatus.ACTIVE, SessionEvent.EXPIRE_SESSION): SessionStatus.ABANDONED,
+    # COMPLETED + REGISTER_INTERVAL deja que finish_interval sea idempotente: repetir la solicitud sobre una ronda ya cerrada no modifica nada
+    (SessionStatus.COMPLETED, SessionEvent.REGISTER_INTERVAL): SessionStatus.COMPLETED,
 }
 
 

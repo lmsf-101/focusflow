@@ -8,6 +8,8 @@ from focusflow_api.dependencies import (
     get_owned_tasks_or_404,
 )
 from focusflow_api.domain.pomodoro.engine import PomodoroPlan
+from focusflow_api.domain.pomodoro.errors import PomodoroConflictError
+from focusflow_api.domain.pomodoro.session_enums import IntervalType
 from focusflow_api.models import (
     PomodoroSession,
     PomodoroSessionTask,
@@ -16,11 +18,17 @@ from focusflow_api.models import (
     User,
 )
 from focusflow_api.schemas import (
+    FinishIntervalResponse,
     PlanRequest,
     PlanResponse,
     PomodoroSessionCreate,
     PomodoroSessionRead,
     PomodoroTimeEntryRead,
+)
+from focusflow_api.services.session_intervals import (
+    finish_interval,
+    get_interval,
+    get_open_interval,
 )
 from focusflow_api.services.session_lifecycle import abandon_session
 from focusflow_api.services.session_planning import (
@@ -116,6 +124,12 @@ def start_time_entry(
     pomodoro_session: PomodoroSession = Depends(get_owned_session),
 ) -> PomodoroTimeEntry:
 
+    # Revisar que la ronda sea de trabajo, no se acepta abrir un tramo en un descanso
+    open_interval = get_open_interval(db=db, session_id=pomodoro_session.id)
+
+    if open_interval is not None and open_interval.interval_type == IntervalType.BREAK:
+        raise PomodoroConflictError("Time entry cannot be created during a break round")
+
     session_task = db.get(PomodoroSessionTask, session_task_id)
 
     if session_task is None or session_task.pomodoro_session_id != pomodoro_session.id:
@@ -132,3 +146,29 @@ def start_time_entry(
 
     db.commit()
     return pomodoro_time_entry
+
+
+@router.post(
+    "/{session_id}/intervals/{interval_id}/finish",
+    response_model=FinishIntervalResponse,
+)
+def end_round(
+    interval_id: int,
+    db: Session = Depends(get_db),
+    pomodoro_session: PomodoroSession = Depends(get_owned_session),
+) -> FinishIntervalResponse:
+
+    # Verificar que exista la ronda de antemano y corresponde a la sesion
+    interval = get_interval(
+        db=db, interval_id=interval_id, session_id=pomodoro_session.id
+    )
+
+    if interval is None:
+        raise HTTPException(status_code=404, detail="Interval was not found")
+
+    finished_interval, next_interval = finish_interval(
+        db=db, pomodoro_session=pomodoro_session, interval=interval
+    )
+
+    db.commit()
+    return FinishIntervalResponse(finished=finished_interval, next=next_interval)

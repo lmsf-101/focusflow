@@ -4,8 +4,17 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from focusflow_api.domain.pomodoro.session_enums import IntervalType
-from focusflow_api.models import PomodoroInterval, PomodoroSession, PomodoroTimeEntry
+from focusflow_api.domain.pomodoro.session_enums import IntervalType, SessionStatus
+from focusflow_api.models import (
+    PomodoroInterval,
+    PomodoroSession,
+    PomodoroSessionTask,
+    PomodoroTimeEntry,
+)
+from focusflow_api.services.session_intervals import (
+    get_interval_by_key,
+    get_open_interval,
+)
 
 
 # Fábrica: crea una sesión (POST) con una tarea e inserta, con db_session, un tramo
@@ -778,3 +787,510 @@ def test_start_time_entry_for_one_task_automatically_ends_any_current_open_tasks
     assert first_task.ended_at == second_task.started_at
 
     assert second_task.ended_at is None
+
+
+@pytest.mark.integration
+def test_finish_work_round_opens_break_round(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    session_input = {"params": params}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    new_session = create_session_request.json()
+
+    interval = get_open_interval(db_session, new_session["id"])
+    interval_id = interval.id
+
+    finish_round_request = client.post(
+        f"/sessions/{new_session['id']}/intervals/{interval_id}/finish", headers=john
+    )
+
+    assert finish_round_request.status_code == 200
+
+    finish_round_data = finish_round_request.json()
+
+    assert finish_round_data["finished"]["id"] == interval_id
+    assert finish_round_data["next"]["interval_type"] == IntervalType.BREAK
+    assert finish_round_data["next"]["position"] == 0
+    assert finish_round_data["next"]["started_at"] is not None
+    assert (
+        finish_round_data["next"]["started_at"]
+        == finish_round_data["finished"]["ended_at"]
+    )
+
+
+@pytest.mark.integration
+def test_finish_round_closes_open_time_entries(
+    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    EXPECTED_MINUTES = 5
+
+    john_session, time_entry = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=EXPECTED_MINUTES, seconds=58),
+    )
+
+    interval = get_open_interval(db_session, john_session["id"])
+    interval_id = interval.id
+
+    finish_round_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{interval_id}/finish", headers=john
+    )
+
+    assert finish_round_request.status_code == 200
+
+    finished_interval = db_session.get(PomodoroInterval, interval_id)
+
+    assert finished_interval.ended_at is not None
+
+    closed_time_entry = db_session.get(PomodoroTimeEntry, time_entry.id)
+
+    assert closed_time_entry is not None
+    assert closed_time_entry.ended_at == finished_interval.ended_at
+
+    john_task = db_session.get(
+        PomodoroSessionTask, john_session["session_tasks"][0]["id"]
+    )
+
+    assert john_task.actual_minutes == 0
+
+
+@pytest.mark.integration
+def test_finish_break_round_opens_new_work_round(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    # La sesión nace con el trabajo 0 en curso: se termina para que se abra el descanso 0
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 200
+
+    break_interval = finish_work_request.json()["next"]
+    break_interval_id = break_interval["id"]
+
+    finish_break_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{break_interval_id}/finish",
+        headers=john,
+    )
+
+    assert finish_break_request.status_code == 200
+    finish_break_data = finish_break_request.json()
+
+    assert finish_break_data["finished"]["id"] == break_interval_id
+
+    assert finish_break_data["next"]["interval_type"] == IntervalType.WORK
+    assert finish_break_data["next"]["position"] == 1
+
+    assert finish_break_data["next"]["started_at"] is not None
+    assert (
+        finish_break_data["next"]["started_at"]
+        == finish_break_data["finished"]["ended_at"]
+    )
+
+
+@pytest.mark.integration
+def test_time_entry_fails_during_a_break_round(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    tasks = [
+        {
+            "task_id": john_task["id"],
+            "estimate_minutes": 25,
+        }
+    ]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": tasks}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    john_session_task_id = john_session["session_tasks"][0]["id"]
+
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 200
+
+    start_task_on_break_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{john_session_task_id}/start",
+        headers=john,
+    )
+
+    assert start_task_on_break_request.status_code == 409
+
+
+@pytest.mark.integration
+def test_finish_request_with_non_existent_interval_returns_404(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    RANDOM_INTERVAL_ID = -9
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{RANDOM_INTERVAL_ID}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 404
+
+
+@pytest.mark.integration
+def test_finish_request_for_different_session_returns_404(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_1_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    create_session_2_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    session_1 = create_session_1_request.json()
+    session_2 = create_session_2_request.json()
+
+    session_interval_2 = get_open_interval(db_session, session_2["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{session_1['id']}/intervals/{session_interval_2.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 404
+
+
+@pytest.mark.integration
+def test_finish_request_for_an_inactive_session_returns_409(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    # Recuperar el intervalo creado
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    quit_session_request = client.post(
+        f"/sessions/{john_session['id']}/quit", headers=john
+    )
+
+    assert quit_session_request.status_code == 200
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 409
+
+
+@pytest.mark.integration
+def test_finish_request_fails_when_trying_to_end_break_round_without_starting_it_first(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    # Recuperar el intervalo de descanso
+    break_interval = get_interval_by_key(
+        db=db_session,
+        session_id=john_session["id"],
+        interval_type=IntervalType.BREAK,
+        position=0,
+    )
+
+    bad_finish_break_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{break_interval.id}/finish",
+        headers=john,
+    )
+
+    assert bad_finish_break_request.status_code == 409
+
+
+@pytest.mark.integration
+def test_finish_request_for_the_same_round_is_idempotent(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert finish_work_request.status_code == 200
+
+    first_request_data = finish_work_request.json()
+
+    duplicated_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+
+    assert duplicated_request.status_code == 200
+
+    duplicated_request_data = duplicated_request.json()
+
+    assert (
+        first_request_data["finished"]["ended_at"]
+        == duplicated_request_data["finished"]["ended_at"]
+    )
+    assert first_request_data["next"]["id"] == duplicated_request_data["next"]["id"]
+    assert (
+        first_request_data["next"]["started_at"]
+        == duplicated_request_data["next"]["started_at"]
+    )
+
+
+@pytest.mark.integration
+def test_finish_request_for_last_round_completes_session(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 1,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert finish_work_request.status_code == 200
+
+    finished_round = finish_work_request.json()["finished"]
+    next_round = finish_work_request.json()["next"]
+
+    john_pomodoro_session_stmt = select(PomodoroSession).where(
+        PomodoroSession.id == john_session["id"]
+    )
+
+    john_pomodoro_session = db_session.scalar(john_pomodoro_session_stmt)
+
+    assert next_round is None
+    assert finished_round["ended_at"] is not None
+
+    assert john_pomodoro_session.status == SessionStatus.COMPLETED
+    assert john_pomodoro_session.ended_at is not None
+
+
+@pytest.mark.integration
+def test_finish_request_for_last_round_adds_time_entries_for_session_task(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 1,
+    }
+
+    session_tasks_input = [{"task_id": john_task["id"], "estimate_minutes": 25}]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": session_tasks_input}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    time_entry = PomodoroTimeEntry(
+        session_task_id=john_session["session_tasks"][0]["id"],
+        started_at=datetime.now(UTC)
+        - timedelta(
+            minutes=5,
+            seconds=55,
+        ),
+    )
+
+    db_session.add(time_entry)
+    db_session.flush()
+
+    get_time_entries_stmnt = select(PomodoroTimeEntry)
+
+    time_entries_list = db_session.execute(get_time_entries_stmnt).scalars().all()
+
+    assert len(time_entries_list) == 1
+
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert finish_work_request.status_code == 200
+
+    get_task_stmnt = select(PomodoroSessionTask).where(
+        PomodoroSessionTask.id == john_session["session_tasks"][0]["id"]
+    )
+
+    updated_task = db_session.scalar(get_task_stmnt)
+    assert updated_task.actual_minutes == 5
+
+    time_entries_list = db_session.execute(get_time_entries_stmnt).scalars().all()
+
+    assert len(time_entries_list) == 0
+
+
+@pytest.mark.integration
+def test_duplicated_finish_request_for_last_round_is_idempotent(
+    client: TestClient, db_session, auth_headers
+):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 1,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert finish_work_request.status_code == 200
+
+    finish_work_json = finish_work_request.json()
+
+    finished_round_1 = finish_work_json["finished"]
+    next_round_1 = finish_work_json["next"]
+
+    duplicated_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert duplicated_request.status_code == 200
+
+    duplicated_json = duplicated_request.json()
+
+    finished_round_2 = duplicated_json["finished"]
+    next_round_2 = duplicated_json["next"]
+
+    assert next_round_1 is None
+    assert next_round_2 is None
+    assert finished_round_1["ended_at"] == finished_round_2["ended_at"]
