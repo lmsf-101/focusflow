@@ -83,6 +83,10 @@ def finish_interval(
             time_entry.ended_at = finish_datetime
 
     if next_interval is None:
+        pomodoro_session.status = transition(
+            pomodoro_session.status, SessionEvent.COMPLETE_SESSION
+        )
+        pomodoro_session.ended_at = finish_datetime
         return (interval, None)
 
     next_interval.started_at = finish_datetime

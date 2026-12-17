@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from focusflow_api.domain.pomodoro.session_enums import IntervalType
+from focusflow_api.domain.pomodoro.session_enums import IntervalType, SessionStatus
 from focusflow_api.models import (
     PomodoroInterval,
     PomodoroSession,
@@ -1145,3 +1145,43 @@ def test_finish_request_for_the_same_round_is_idempotent(
         first_request_data["next"]["started_at"]
         == duplicated_request_data["next"]["started_at"]
     )
+
+
+@pytest.mark.integration
+def test_finish_request_for_last_round(client: TestClient, db_session, auth_headers):
+    john = auth_headers("john@example.com")
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 1,
+    }
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert finish_work_request.status_code == 200
+
+    finished_round = finish_work_request.json()["finished"]
+    next_round = finish_work_request.json()["next"]
+
+    john_pomodoro_session_stmt = select(PomodoroSession).where(
+        PomodoroSession.id == john_session["id"]
+    )
+
+    john_pomodoro_session = db_session.scalar(john_pomodoro_session_stmt)
+
+    assert next_round is None
+    assert finished_round["ended_at"] is not None
+
+    assert john_pomodoro_session.status == SessionStatus.COMPLETED
+    assert john_pomodoro_session.ended_at is not None
