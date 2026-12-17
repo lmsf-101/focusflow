@@ -25,11 +25,11 @@ from focusflow_api.schemas import (
     PomodoroSessionRead,
     PomodoroTimeEntryRead,
 )
-from focusflow_api.services.session_intervals import (
-    finish_interval,
+from focusflow_api.services.session_interval_queries import (
     get_interval,
     get_open_interval,
 )
+from focusflow_api.services.session_intervals import finish_interval
 from focusflow_api.services.session_lifecycle import abandon_session
 from focusflow_api.services.session_planning import (
     build_planned_config,

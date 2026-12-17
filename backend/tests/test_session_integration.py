@@ -11,7 +11,7 @@ from focusflow_api.models import (
     PomodoroSessionTask,
     PomodoroTimeEntry,
 )
-from focusflow_api.services.session_intervals import (
+from focusflow_api.services.session_interval_queries import (
     get_interval_by_key,
     get_open_interval,
 )

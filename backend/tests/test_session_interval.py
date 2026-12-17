@@ -4,7 +4,7 @@ import pytest
 
 from focusflow_api.domain.pomodoro.session_enums import IntervalType
 from focusflow_api.models import PomodoroInterval
-from focusflow_api.services.session_intervals import get_open_interval
+from focusflow_api.services.session_interval_queries import get_open_interval
 
 
 @pytest.mark.integration
