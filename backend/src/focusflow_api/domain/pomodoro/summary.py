@@ -6,15 +6,15 @@ from datetime import datetime
 class WorkRound:
     position: int
     planned_minutes: int
-    started_at: datetime
-    ended_at: datetime
+    started_at: datetime | None
+    ended_at: datetime | None
 
 
 @dataclass(frozen=True)
 class RoundSummary:
     position: int
     planned_minutes: int
-    actual_minutes: int
+    actual_minutes: int | None
 
 
 @dataclass(frozen=True)
@@ -31,15 +31,24 @@ def build_summary(rounds: list[WorkRound]) -> SessionSummaryData:
     rounds_summary_list: list[RoundSummary] = []
 
     for round in rounds:
-        actual_minutes = int((round.ended_at - round.started_at).total_seconds() // 60)
+        actual_minutes = None
+
+        if round.started_at is not None and round.ended_at is not None:
+            actual_minutes = int(
+                (round.ended_at - round.started_at).total_seconds() // 60
+            )
 
         rounds_summary_list.append(
             RoundSummary(round.position, round.planned_minutes, actual_minutes)
         )
 
     planned_minutes = sum(round.planned_minutes for round in rounds)
-    work_minutes = sum(round.actual_minutes for round in rounds_summary_list)
+    work_minutes = sum(
+        round.actual_minutes
+        for round in rounds_summary_list
+        if round.actual_minutes is not None
+    )
 
     return SessionSummaryData(
-        tuple(rounds_summary_list), work_minutes, planned_minutes, 1, 1
+        tuple(rounds_summary_list), work_minutes, planned_minutes, 1, len(rounds)
     )
