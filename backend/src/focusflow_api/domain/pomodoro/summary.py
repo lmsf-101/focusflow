@@ -29,6 +29,7 @@ class SessionSummaryData:
 def build_summary(rounds: list[WorkRound]) -> SessionSummaryData:
 
     rounds_summary_list: list[RoundSummary] = []
+    num_rounds_completed = 0
 
     for round in rounds:
         actual_minutes = None
@@ -37,6 +38,8 @@ def build_summary(rounds: list[WorkRound]) -> SessionSummaryData:
             actual_minutes = int(
                 (round.ended_at - round.started_at).total_seconds() // 60
             )
+
+            num_rounds_completed += 1
 
         rounds_summary_list.append(
             RoundSummary(round.position, round.planned_minutes, actual_minutes)
@@ -50,5 +53,9 @@ def build_summary(rounds: list[WorkRound]) -> SessionSummaryData:
     )
 
     return SessionSummaryData(
-        tuple(rounds_summary_list), work_minutes, planned_minutes, 1, len(rounds)
+        tuple(rounds_summary_list),
+        work_minutes,
+        planned_minutes,
+        num_rounds_completed,
+        len(rounds),
     )

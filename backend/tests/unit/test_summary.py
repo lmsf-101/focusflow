@@ -42,3 +42,17 @@ def test_summary_with_one_finished_and_one_pending_round():
     assert summary.rounds[0].planned_minutes == 25
     assert summary.rounds[1].actual_minutes is None
     assert summary.rounds[1].planned_minutes == 25
+
+
+def test_summary_with_no_finished_rounds():
+
+    work_rounds: list[WorkRound] = [
+        WorkRound(0, 25, None, None),
+    ]
+
+    summary = build_summary(work_rounds)
+
+    assert summary.work_rounds_completed == 0
+    assert summary.work_rounds_planned == 1
+    assert summary.work_minutes == 0
+    assert summary.planned_minutes == 25
