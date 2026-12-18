@@ -1,6 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
-from focusflow_api.domain.pomodoro.summary import WorkRound, build_summary
+from focusflow_api.domain.pomodoro.summary import (
+    SessionTaskData,
+    WorkRound,
+    build_summary,
+    build_tasks_summary,
+)
 
 STARTED_AT = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 
@@ -56,3 +61,29 @@ def test_summary_with_no_finished_rounds():
     assert summary.work_rounds_planned == 1
     assert summary.work_minutes == 0
     assert summary.planned_minutes == 25
+
+
+def test_task_summary_captures_correct_values():
+
+    test_task = SessionTaskData(1, "Test Task", 30, 28)
+
+    tasks_summary = build_tasks_summary([test_task])
+
+    task1_summary = tasks_summary[0]
+
+    assert task1_summary.session_task_id == test_task.session_task_id
+    assert task1_summary.title == test_task.title
+    assert task1_summary.actual_minutes == test_task.actual_minutes
+    assert task1_summary.estimate_minutes == test_task.estimate_minutes
+
+
+def test_task_summary_reports_unregistered_time_as_none():
+
+    test_task = SessionTaskData(1, "Test Task", 30, 0)
+
+    tasks_summary = build_tasks_summary([test_task])
+
+    task1_summary = tasks_summary[0]
+
+    assert task1_summary.actual_minutes is None
+    assert task1_summary.estimate_minutes == test_task.estimate_minutes
