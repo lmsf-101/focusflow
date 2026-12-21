@@ -1294,3 +1294,141 @@ def test_duplicated_finish_request_for_last_round_is_idempotent(
     assert next_round_1 is None
     assert next_round_2 is None
     assert finished_round_1["ended_at"] == finished_round_2["ended_at"]
+
+
+@pytest.mark.integration
+def test_finish_request_for_last_round_saves_summary(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 1,
+    }
+
+    session_tasks_input = [{"task_id": john_task["id"], "estimate_minutes": 30}]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": session_tasks_input}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    time_entry = PomodoroTimeEntry(
+        session_task_id=john_session["session_tasks"][0]["id"],
+        started_at=datetime.now(UTC)
+        - timedelta(
+            minutes=5,
+            seconds=50,
+        ),
+    )
+
+    db_session.add(time_entry)
+
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    work_interval.started_at = datetime.now(UTC) - timedelta(minutes=26, seconds=20)
+
+    db_session.flush()
+
+    finish_work_request = client.post(
+        f"/sessions/{john_session['id']}/intervals/{work_interval.id}/finish",
+        headers=john,
+    )
+    assert finish_work_request.status_code == 200
+
+    john_pomodoro_session_stmt = select(PomodoroSession).where(
+        PomodoroSession.id == john_session["id"]
+    )
+
+    john_pomodoro_session = db_session.scalar(john_pomodoro_session_stmt)
+
+    expected_json = {
+        "schema_version": 1,
+        "work_minutes": 26,
+        "planned_minutes": 25,
+        "work_rounds_completed": 1,
+        "work_rounds_planned": 1,
+        "rounds": [
+            {"position": 0, "planned_minutes": 25, "actual_minutes": 26},
+        ],
+        "tasks": [
+            {
+                "session_task_id": john_session["session_tasks"][0]["id"],
+                "title": john_task["title"],
+                "estimate_minutes": 30,
+                "actual_minutes": 5,
+            },
+        ],
+    }
+
+    assert john_pomodoro_session.summary is not None
+    assert john_pomodoro_session.summary == expected_json
+
+
+@pytest.mark.integration
+def test_quit_request_saves_summary(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    session_tasks_input = [{"task_id": john_task["id"], "estimate_minutes": 25}]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": session_tasks_input}, headers=john
+    )
+
+    john_session = create_session_request.json()
+
+    work_interval = get_open_interval(db_session, john_session["id"])
+
+    work_interval.started_at = datetime.now(UTC) - timedelta(minutes=10, seconds=30)
+
+    db_session.flush()
+
+    abandon_session_request = client.post(
+        f"/sessions/{john_session['id']}/quit",
+        headers=john,
+    )
+    assert abandon_session_request.status_code == 200
+
+    john_pomodoro_session_stmt = select(PomodoroSession).where(
+        PomodoroSession.id == john_session["id"]
+    )
+
+    john_pomodoro_session = db_session.scalar(john_pomodoro_session_stmt)
+
+    expected_json = {
+        "schema_version": 1,
+        "work_minutes": 10,
+        "planned_minutes": 50,
+        "work_rounds_completed": 1,
+        "work_rounds_planned": 2,
+        "rounds": [
+            {"position": 0, "planned_minutes": 25, "actual_minutes": 10},
+            {"position": 1, "planned_minutes": 25, "actual_minutes": None},
+        ],
+        "tasks": [
+            {
+                "session_task_id": john_session["session_tasks"][0]["id"],
+                "title": john_task["title"],
+                "estimate_minutes": 25,
+                "actual_minutes": None,
+            },
+        ],
+    }
+
+    assert john_pomodoro_session.summary is not None
+    assert john_pomodoro_session.summary == expected_json
