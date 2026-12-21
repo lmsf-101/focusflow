@@ -376,3 +376,28 @@ class FinishIntervalResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     finished: PomodoroIntervalRead
     next: PomodoroIntervalRead | None
+
+
+class RoundSummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    position: int
+    planned_minutes: int
+    actual_minutes: int | None
+
+
+class TaskSummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    session_task_id: int
+    title: str
+    estimate_minutes: int | None
+    actual_minutes: int | None
+
+
+class SessionSummary(BaseModel):
+    schema_version: Literal[1]
+    work_minutes: int
+    planned_minutes: int
+    work_rounds_completed: int
+    work_rounds_planned: int
+    rounds: list[RoundSummaryResponse]
+    tasks: list[TaskSummaryResponse]

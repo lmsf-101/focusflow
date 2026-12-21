@@ -6,6 +6,9 @@ from focusflow_api.schemas import (
     PomodoroMode,
     PomodoroPresetCreate,
     PomodoroPresetRead,
+    RoundSummaryResponse,
+    SessionSummary,
+    TaskSummaryResponse,
     UserCreate,
     UserRead,
 )
@@ -616,3 +619,64 @@ def test_PomodoroPresetCreate_accepts_values_at_range_borders(
     assert preset_input.growth == growth
     assert preset_input.rate == rate
     assert preset_input.cap_minutes == cap_minutes
+
+
+# Validar que SessionSummary acepte valores del schema seleccionado, y permite regresar un dict con las claves correctas
+def test_SessionSummary_schema_values():
+    EXPECTED_DICT = {
+        "schema_version": 1,
+        "work_minutes": 25,
+        "planned_minutes": 50,
+        "work_rounds_completed": 1,
+        "work_rounds_planned": 2,
+        "rounds": [
+            {"position": 0, "planned_minutes": 25, "actual_minutes": 25},
+            {"position": 1, "planned_minutes": 25, "actual_minutes": None},
+        ],
+        "tasks": [
+            {
+                "session_task_id": 1,
+                "title": "Task title",
+                "estimate_minutes": 20,
+                "actual_minutes": None,
+            },
+        ],
+    }
+    round_summary_1 = RoundSummaryResponse(
+        position=0, planned_minutes=25, actual_minutes=25
+    )
+    round_summary_2 = RoundSummaryResponse(
+        position=1, planned_minutes=25, actual_minutes=None
+    )
+
+    task_summary = TaskSummaryResponse(
+        session_task_id=1, title="Task title", estimate_minutes=20, actual_minutes=None
+    )
+
+    session_summary = SessionSummary(
+        schema_version=1,
+        work_minutes=25,
+        planned_minutes=50,
+        work_rounds_completed=1,
+        work_rounds_planned=2,
+        rounds=[round_summary_1, round_summary_2],
+        tasks=[task_summary],
+    )
+
+    summary_dict = session_summary.model_dump(mode="json")
+
+    assert summary_dict == EXPECTED_DICT
+
+
+# Validar que SessionSummary arroje un error de validación en caso que la versión de esquema no corresponda
+def test_SessionSummary_rejects_unknown_schema_version():
+    with pytest.raises(pydantic.ValidationError):
+        _ = SessionSummary(
+            schema_version=2,
+            work_minutes=25,
+            planned_minutes=50,
+            work_rounds_completed=1,
+            work_rounds_planned=2,
+            rounds=[],
+            tasks=[],
+        )
