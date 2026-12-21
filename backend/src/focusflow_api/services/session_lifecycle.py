@@ -6,6 +6,7 @@ from focusflow_api.domain.pomodoro.session_enums import SessionEvent, SessionSta
 from focusflow_api.domain.pomodoro.session_state import transition
 from focusflow_api.models import PomodoroSession
 from focusflow_api.services.session_interval_queries import get_open_interval
+from focusflow_api.services.session_summary import build_session_summary
 from focusflow_api.services.session_time_entries import (
     settle_time_entries,
 )
@@ -19,6 +20,8 @@ def close_session(
 ):
 
     settle_time_entries(db, pomodoro_session, ended_at)
+
+    pomodoro_session.summary = build_session_summary(db, pomodoro_session)
 
     pomodoro_session.ended_at = ended_at
     pomodoro_session.status = new_session_status
