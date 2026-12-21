@@ -12,8 +12,6 @@ STARTED_AT = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 
 def test_summary_for_one_round():
 
-    STARTED_AT = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
-
     work_rounds: list[WorkRound] = [
         WorkRound(0, 25, STARTED_AT, STARTED_AT + timedelta(minutes=27))
     ]
@@ -29,7 +27,6 @@ def test_summary_for_one_round():
 
 
 def test_summary_with_one_finished_and_one_pending_round():
-    STARTED_AT = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 
     work_rounds: list[WorkRound] = [
         WorkRound(0, 25, STARTED_AT, STARTED_AT + timedelta(minutes=25)),
@@ -61,6 +58,26 @@ def test_summary_with_no_finished_rounds():
     assert summary.work_rounds_planned == 1
     assert summary.work_minutes == 0
     assert summary.planned_minutes == 25
+
+
+def test_work_minutes_sums_seconds_before_truncating():
+
+    work_rounds: list[WorkRound] = [
+        WorkRound(0, 25, STARTED_AT, STARTED_AT + timedelta(minutes=25, seconds=30)),
+        WorkRound(
+            1,
+            25,
+            STARTED_AT + timedelta(minutes=30),
+            STARTED_AT + timedelta(minutes=55, seconds=30),
+        ),
+    ]
+
+    summary = build_summary(work_rounds)
+
+    assert summary.work_minutes == 51
+
+    assert summary.rounds[0].actual_minutes == 25
+    assert summary.rounds[1].actual_minutes == 25
 
 
 def test_task_summary_captures_correct_values():

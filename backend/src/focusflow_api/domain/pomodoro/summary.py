@@ -45,28 +45,26 @@ class TaskSummary:
 def build_summary(rounds: list[WorkRound]) -> SessionSummaryData:
 
     rounds_summary_list: list[RoundSummary] = []
+    total_work_seconds: float = 0
     num_rounds_completed = 0
 
     for round in rounds:
-        actual_minutes = None
+        round_actual_minutes = None
 
         if round.started_at is not None and round.ended_at is not None:
-            actual_minutes = int(
-                (round.ended_at - round.started_at).total_seconds() // 60
-            )
+            time_difference = (round.ended_at - round.started_at).total_seconds()
 
+            round_actual_minutes = int(time_difference // 60)
+
+            total_work_seconds += time_difference
             num_rounds_completed += 1
 
         rounds_summary_list.append(
-            RoundSummary(round.position, round.planned_minutes, actual_minutes)
+            RoundSummary(round.position, round.planned_minutes, round_actual_minutes)
         )
 
     planned_minutes = sum(round.planned_minutes for round in rounds)
-    work_minutes = sum(
-        round.actual_minutes
-        for round in rounds_summary_list
-        if round.actual_minutes is not None
-    )
+    work_minutes = int(total_work_seconds // 60)
 
     return SessionSummaryData(
         tuple(rounds_summary_list),
