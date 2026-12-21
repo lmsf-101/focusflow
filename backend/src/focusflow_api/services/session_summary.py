@@ -14,7 +14,7 @@ from focusflow_api.schemas import (
     SessionSummary,
     TaskSummaryResponse,
 )
-from focusflow_api.services.session_interval_queries import get_ordered_intervals
+from focusflow_api.services.session_interval_queries import get_work_intervals
 
 SUMMARY_SCHEMA_VERSION = 1
 
@@ -43,7 +43,7 @@ def build_session_summary(
     db: Session, pomodoro_session: PomodoroSession
 ) -> dict[str, Any]:
 
-    intervals_list = get_ordered_intervals(db, pomodoro_session.id)
+    intervals_list = get_work_intervals(db, pomodoro_session.id)
 
     work_rounds = [map_interval_to_work_round(interval) for interval in intervals_list]
 

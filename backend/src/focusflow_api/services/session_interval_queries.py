@@ -17,11 +17,12 @@ def get_interval(
     return db.scalar(stmnt)
 
 
-def get_ordered_intervals(db: Session, session_id: int) -> list[PomodoroInterval]:
+def get_work_intervals(db: Session, session_id: int) -> list[PomodoroInterval]:
     stmnt = (
         select(PomodoroInterval)
         .where(
             PomodoroInterval.pomodoro_session_id == session_id,
+            PomodoroInterval.interval_type == IntervalType.WORK,
         )
         .order_by(PomodoroInterval.position.asc())
     )
