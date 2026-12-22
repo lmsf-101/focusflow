@@ -1432,3 +1432,31 @@ def test_quit_request_saves_summary(
 
     assert john_pomodoro_session.summary is not None
     assert john_pomodoro_session.summary == expected_json
+
+
+@pytest.mark.integration
+def test_mark_session_task_as_completed(
+    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, time_entry = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+
+    task_id = john_session["session_tasks"][0]["id"]
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 200
+
+    mark_task_json = mark_task_request.json()
+
+    assert mark_task_json["completed"] == True
+
+    assert time_entry.ended_at is not None

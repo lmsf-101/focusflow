@@ -21,6 +21,8 @@ from focusflow_api.schemas import (
     PlanResponse,
     PomodoroSessionCreate,
     PomodoroSessionRead,
+    PomodoroSessionTaskRead,
+    PomodoroSessionTaskUpdate,
     PomodoroTimeEntryRead,
 )
 from focusflow_api.services.session_interval_queries import get_interval
@@ -31,6 +33,7 @@ from focusflow_api.services.session_planning import (
     create_plan_from_request,
     generate_pomodoro_intervals_for_session,
 )
+from focusflow_api.services.session_tasks import set_session_task_completion
 from focusflow_api.services.session_time_entries import start_time_entry_for_task
 
 router = APIRouter(tags=["sessions"], prefix="/sessions")
@@ -161,3 +164,28 @@ def end_round(
 
     db.commit()
     return FinishIntervalResponse(finished=finished_interval, next=next_interval)
+
+
+@router.patch(
+    "/{session_id}/tasks/{session_task_id}",
+    response_model=PomodoroSessionTaskRead,
+)
+def update_session_task(
+    body: PomodoroSessionTaskUpdate,
+    session_task_id: int,
+    db: Session = Depends(get_db),
+    pomodoro_session: PomodoroSession = Depends(get_owned_session),
+) -> PomodoroSessionTask:
+
+    session_task = db.get(PomodoroSessionTask, session_task_id)
+
+    if session_task is None:
+        raise HTTPException(
+            status_code=404, detail="Session task not found in this session"
+        )
+
+    set_session_task_completion(db, session_task, body.completed)
+
+    db.commit()
+
+    return session_task

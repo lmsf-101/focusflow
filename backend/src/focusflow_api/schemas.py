@@ -333,6 +333,10 @@ class PomodoroSessionCreate(BaseModel):
         return self
 
 
+class PomodoroSessionTaskUpdate(BaseModel):
+    completed: bool
+
+
 class PomodoroSessionTaskRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
