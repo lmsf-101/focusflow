@@ -1460,3 +1460,50 @@ def test_mark_session_task_as_completed(
     assert mark_task_json["completed"] == True
 
     assert time_entry.ended_at is not None
+
+
+@pytest.mark.integration
+def test_mark_session_task_as_completed_leaves_other_time_entries_intact(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    task_A = make_task(john)
+    task_B = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    session_tasks = [
+        {"task_id": task_A["id"], "estimate_minutes": 25},
+        {"task_id": task_B["id"], "estimate_minutes": 25},
+    ]
+
+    session_input = {"params": params, "tasks": session_tasks}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    john_session = create_session_request.json()
+    session_task_1 = john_session["session_tasks"][0]
+    session_task_2 = john_session["session_tasks"][1]
+
+    start_B_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{session_task_2['id']}/start",
+        headers=john,
+    )
+
+    mark_task_A_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{session_task_1['id']}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_A_request.status_code == 200
+
+    start_B_json = start_B_request.json()
+    time_entry_B = db_session.get(PomodoroTimeEntry, start_B_json["id"])
+
+    assert time_entry_B.ended_at is None
