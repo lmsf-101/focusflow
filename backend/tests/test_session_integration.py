@@ -1606,7 +1606,7 @@ def test_unmark_session_task_does_not_open_a_time_entry(
 
 @pytest.mark.integration
 def test_mark_session_task_works_in_an_abandoned_session(
-    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+    client: TestClient, auth_headers, make_session_with_open_time_entry
 ):
     john = auth_headers("john@example.com")
 
@@ -1632,3 +1632,39 @@ def test_mark_session_task_works_in_an_abandoned_session(
     assert mark_task_request.status_code == 200
 
     assert mark_task_request.json()["completed"] == True
+
+
+@pytest.mark.integration
+def test_mark_session_task_twice_keeps_the_same_ended_at(
+    client: TestClient, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, time_entry = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+    task_id = john_session["session_tasks"][0]["id"]
+
+    first_mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert first_mark_task_request.status_code == 200
+
+    first_request_ended_at = time_entry.ended_at
+
+    assert first_request_ended_at is not None
+
+    second_mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert second_mark_task_request.status_code == 200
+    assert second_mark_task_request.json()["completed"] == True
+
+    assert time_entry.ended_at == first_request_ended_at
