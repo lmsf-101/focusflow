@@ -1507,3 +1507,54 @@ def test_mark_session_task_as_completed_leaves_other_time_entries_intact(
     time_entry_B = db_session.get(PomodoroTimeEntry, start_B_json["id"])
 
     assert time_entry_B.ended_at is None
+
+
+@pytest.mark.integration
+def test_mark_nonexistent_session_task_returns_404(
+    client: TestClient, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, _ = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/999999999",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 404
+
+
+@pytest.mark.integration
+def test_mark_foreign_session_task_returns_404(
+    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+    jane = auth_headers("jane@example.com")
+
+    john_session, _ = make_session_with_open_time_entry(
+        john,
+    )
+
+    jane_session, _ = make_session_with_open_time_entry(
+        jane,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+
+    jane_session_task = jane_session["session_tasks"][0]
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{jane_session_task['id']}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 404
+
+    jane_task = db_session.get(PomodoroSessionTask, jane_session_task["id"])
+
+    assert jane_task.completed == False

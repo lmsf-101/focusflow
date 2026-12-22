@@ -179,7 +179,7 @@ def update_session_task(
 
     session_task = db.get(PomodoroSessionTask, session_task_id)
 
-    if session_task is None:
+    if session_task is None or session_task.pomodoro_session_id != pomodoro_session.id:
         raise HTTPException(
             status_code=404, detail="Session task not found in this session"
         )
