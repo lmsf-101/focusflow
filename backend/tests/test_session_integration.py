@@ -1602,3 +1602,33 @@ def test_unmark_session_task_does_not_open_a_time_entry(
     time_entries_list = db_session.scalars(get_time_entries_stmnt).all()
 
     assert len(time_entries_list) == 1
+
+
+@pytest.mark.integration
+def test_mark_session_task_works_in_an_abandoned_session(
+    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, _ = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+    task_id = john_session["session_tasks"][0]["id"]
+
+    quit_session_request = client.post(
+        f"/sessions/{john_session['id']}/quit", headers=john
+    )
+
+    assert quit_session_request.status_code == 200
+    assert quit_session_request.json()["status"] == "abandoned"
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 200
+
+    assert mark_task_request.json()["completed"] == True
