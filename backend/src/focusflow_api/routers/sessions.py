@@ -6,6 +6,7 @@ from focusflow_api.dependencies import (
     get_current_user,
     get_owned_session,
     get_owned_tasks_or_404,
+    get_session_task_or_404,
 )
 from focusflow_api.domain.pomodoro.engine import PomodoroPlan
 from focusflow_api.models import (
@@ -117,20 +118,13 @@ def quit_session(
 )
 def start_time_entry(
     response: Response,
-    session_task_id: int,
     db: Session = Depends(get_db),
     pomodoro_session: PomodoroSession = Depends(get_owned_session),
+    session_task: PomodoroSessionTask = Depends(get_session_task_or_404),
 ) -> PomodoroTimeEntry:
 
-    session_task = db.get(PomodoroSessionTask, session_task_id)
-
-    if session_task is None or session_task.pomodoro_session_id != pomodoro_session.id:
-        raise HTTPException(
-            status_code=404, detail="Session task not found in this session"
-        )
-
     pomodoro_time_entry, is_time_entry_new = start_time_entry_for_task(
-        db, pomodoro_session, session_task_id
+        db, pomodoro_session, session_task.id
     )
 
     if not is_time_entry_new:
@@ -172,17 +166,9 @@ def end_round(
 )
 def update_session_task(
     body: PomodoroSessionTaskUpdate,
-    session_task_id: int,
     db: Session = Depends(get_db),
-    pomodoro_session: PomodoroSession = Depends(get_owned_session),
+    session_task: PomodoroSessionTask = Depends(get_session_task_or_404),
 ) -> PomodoroSessionTask:
-
-    session_task = db.get(PomodoroSessionTask, session_task_id)
-
-    if session_task is None or session_task.pomodoro_session_id != pomodoro_session.id:
-        raise HTTPException(
-            status_code=404, detail="Session task not found in this session"
-        )
 
     set_session_task_completion(db, session_task, body.completed)
 

@@ -6,7 +6,15 @@ from sqlalchemy.sql import select
 
 from focusflow_api.config import get_settings
 from focusflow_api.db import get_db
-from focusflow_api.models import Category, PomodoroSession, Project, Tag, Task, User
+from focusflow_api.models import (
+    Category,
+    PomodoroSession,
+    PomodoroSessionTask,
+    Project,
+    Tag,
+    Task,
+    User,
+)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
@@ -134,3 +142,21 @@ def get_owned_tasks_or_404(
         raise HTTPException(status_code=404, detail="One or more tasks was not found.")
 
     return user_tasks_list
+
+
+def get_session_task_or_404(
+    session_task_id: int,
+    db: Session = Depends(get_db),
+    pomodoro_session: PomodoroSession = Depends(get_owned_session),
+) -> PomodoroSessionTask:
+    pomodoro_session_task = db.get(PomodoroSessionTask, session_task_id)
+
+    if (
+        pomodoro_session_task is None
+        or pomodoro_session_task.pomodoro_session_id != pomodoro_session.id
+    ):
+        raise HTTPException(
+            status_code=404, detail="Session task not found in this session"
+        )
+
+    return pomodoro_session_task
