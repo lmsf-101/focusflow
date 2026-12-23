@@ -1432,3 +1432,283 @@ def test_quit_request_saves_summary(
 
     assert john_pomodoro_session.summary is not None
     assert john_pomodoro_session.summary == expected_json
+
+
+@pytest.mark.integration
+def test_mark_session_task_as_completed(
+    client: TestClient, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, time_entry = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+
+    task_id = john_session["session_tasks"][0]["id"]
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 200
+
+    mark_task_json = mark_task_request.json()
+
+    assert mark_task_json["completed"] == True
+
+    assert time_entry.ended_at is not None
+
+
+@pytest.mark.integration
+def test_mark_session_task_as_completed_leaves_other_time_entries_intact(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    task_A = make_task(john)
+    task_B = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 4,
+    }
+
+    session_tasks = [
+        {"task_id": task_A["id"], "estimate_minutes": 25},
+        {"task_id": task_B["id"], "estimate_minutes": 25},
+    ]
+
+    session_input = {"params": params, "tasks": session_tasks}
+
+    create_session_request = client.post("/sessions", json=session_input, headers=john)
+
+    john_session = create_session_request.json()
+    session_task_1 = john_session["session_tasks"][0]
+    session_task_2 = john_session["session_tasks"][1]
+
+    start_B_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{session_task_2['id']}/start",
+        headers=john,
+    )
+
+    mark_task_A_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{session_task_1['id']}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_A_request.status_code == 200
+
+    start_B_json = start_B_request.json()
+    time_entry_B = db_session.get(PomodoroTimeEntry, start_B_json["id"])
+
+    assert time_entry_B.ended_at is None
+
+
+@pytest.mark.integration
+def test_mark_nonexistent_session_task_returns_404(
+    client: TestClient, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, _ = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/999999999",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 404
+
+
+@pytest.mark.integration
+def test_mark_foreign_session_task_returns_404(
+    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+    jane = auth_headers("jane@example.com")
+
+    john_session, _ = make_session_with_open_time_entry(
+        john,
+    )
+
+    jane_session, _ = make_session_with_open_time_entry(
+        jane,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+
+    jane_session_task = jane_session["session_tasks"][0]
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{jane_session_task['id']}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 404
+
+    jane_task = db_session.get(PomodoroSessionTask, jane_session_task["id"])
+
+    assert jane_task.completed == False
+
+
+@pytest.mark.integration
+def test_unmark_session_task_does_not_open_a_time_entry(
+    client: TestClient, db_session, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, time_entry = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+
+    task_id = john_session["session_tasks"][0]["id"]
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 200
+
+    unmark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": False},
+        headers=john,
+    )
+
+    assert unmark_task_request.status_code == 200
+
+    unmark_task_json = unmark_task_request.json()
+
+    assert unmark_task_json["completed"] == False
+
+    assert time_entry.ended_at is not None
+
+    get_time_entries_stmnt = select(PomodoroTimeEntry).where(
+        PomodoroTimeEntry.session_task_id == time_entry.session_task_id
+    )
+
+    time_entries_list = db_session.scalars(get_time_entries_stmnt).all()
+
+    assert len(time_entries_list) == 1
+
+
+@pytest.mark.integration
+def test_mark_session_task_works_in_an_abandoned_session(
+    client: TestClient, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, _ = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+    task_id = john_session["session_tasks"][0]["id"]
+
+    quit_session_request = client.post(
+        f"/sessions/{john_session['id']}/quit", headers=john
+    )
+
+    assert quit_session_request.status_code == 200
+    assert quit_session_request.json()["status"] == "abandoned"
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 200
+
+    assert mark_task_request.json()["completed"] == True
+
+
+@pytest.mark.integration
+def test_mark_session_task_twice_keeps_the_same_ended_at(
+    client: TestClient, auth_headers, make_session_with_open_time_entry
+):
+    john = auth_headers("john@example.com")
+
+    john_session, time_entry = make_session_with_open_time_entry(
+        john,
+        elapsed=timedelta(minutes=5, seconds=30),
+    )
+    task_id = john_session["session_tasks"][0]["id"]
+
+    first_mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert first_mark_task_request.status_code == 200
+
+    first_request_ended_at = time_entry.ended_at
+
+    assert first_request_ended_at is not None
+
+    second_mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert second_mark_task_request.status_code == 200
+    assert second_mark_task_request.json()["completed"] == True
+
+    assert time_entry.ended_at == first_request_ended_at
+
+
+@pytest.mark.integration
+def test_time_entry_fails_if_task_is_marked_as_completed(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    tasks = [
+        {
+            "task_id": john_task["id"],
+            "estimate_minutes": 25,
+        }
+    ]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": tasks}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    john_session_task_id = john_session["session_tasks"][0]["id"]
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{john_session_task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 200
+
+    start_time_entry_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{john_session_task_id}/start",
+        headers=john,
+    )
+
+    assert start_time_entry_request.status_code == 409
