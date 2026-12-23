@@ -74,7 +74,7 @@ def settle_time_entries(
 
 
 def start_time_entry_for_task(
-    db: Session, pomodoro_session: PomodoroSession, session_task_id: int
+    db: Session, pomodoro_session: PomodoroSession, session_task: PomodoroSessionTask
 ) -> tuple[PomodoroTimeEntry, bool]:
 
     # Validar que la session esta en un estado valido para iniciar un tramo
@@ -86,9 +86,14 @@ def start_time_entry_for_task(
     if open_interval is not None and open_interval.interval_type == IntervalType.BREAK:
         raise PomodoroConflictError("Time entry cannot be created during a break round")
 
+    if session_task.completed:
+        raise PomodoroConflictError(
+            "Time entry cannot be created for a completed session task"
+        )
+
     # Recuperar los tramos abiertos
     open_entries = get_open_time_entries(db, pomodoro_session.id)
-    existing_entry = _check_for_existing_time_entry(open_entries, session_task_id)
+    existing_entry = _check_for_existing_time_entry(open_entries, session_task.id)
 
     # Si se trata de la misma tarea, regresala y marcarlo como tramo existente, no nuevo
     if existing_entry is not None:
@@ -101,7 +106,7 @@ def start_time_entry_for_task(
         entry.ended_at = time_entry_datetime
 
     new_time_entry = PomodoroTimeEntry(
-        session_task_id=session_task_id,
+        session_task_id=session_task.id,
         started_at=time_entry_datetime,
     )
 

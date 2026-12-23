@@ -1668,3 +1668,47 @@ def test_mark_session_task_twice_keeps_the_same_ended_at(
     assert second_mark_task_request.json()["completed"] == True
 
     assert time_entry.ended_at == first_request_ended_at
+
+
+@pytest.mark.integration
+def test_time_entry_fails_if_task_is_marked_as_completed(
+    client: TestClient, db_session, auth_headers, make_task
+):
+    john = auth_headers("john@example.com")
+    john_task = make_task(john)
+
+    params = {
+        "mode": "classic",
+        "start_minutes": 25,
+        "break_minutes": 5,
+        "num_of_rounds": 2,
+    }
+
+    tasks = [
+        {
+            "task_id": john_task["id"],
+            "estimate_minutes": 25,
+        }
+    ]
+
+    create_session_request = client.post(
+        "/sessions", json={"params": params, "tasks": tasks}, headers=john
+    )
+
+    john_session = create_session_request.json()
+    john_session_task_id = john_session["session_tasks"][0]["id"]
+
+    mark_task_request = client.patch(
+        f"/sessions/{john_session['id']}/tasks/{john_session_task_id}",
+        json={"completed": True},
+        headers=john,
+    )
+
+    assert mark_task_request.status_code == 200
+
+    start_time_entry_request = client.post(
+        f"/sessions/{john_session['id']}/tasks/{john_session_task_id}/start",
+        headers=john,
+    )
+
+    assert start_time_entry_request.status_code == 409
